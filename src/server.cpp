@@ -252,69 +252,7 @@ void Server::sendProt5Error(int socket, const std::string& room, const std::stri
     sendEncrypted(socket, "PROT5\nERROR\n" + room + "\n" + reason);
 }
 
-void Server::joinRoom(int socket, const std::string& name, const std::string& username,
-                      const std::string& authTokenBase64)
-{
-    if (!roomsDb.checkPassword(name, authTokenBase64)) {
-        sendProt5Error(socket, name, "Unknown room or incorrect password");
-        return;
-    }
-    if (!roomsDb.recordMembership(name, username)) {
-        sendProt5Error(socket, name, "Could not record room membership");
-        return;
-    }
-    auto metadata = roomsDb.findRoom(name);
-    if (!metadata) { sendProt5Error(socket, name, "Room not found"); return; }
-
-    auto roomIt = std::find_if(roomsWithConnections.begin(), roomsWithConnections.end(),
-        [&](const ChatRoom& room) { return room.getChatRoomName() == name; });
-    if (roomIt == roomsWithConnections.end()) {
-        roomsWithConnections.emplace_back(name, std::vector<std::string>{});
-        roomIt = roomsWithConnections.end() - 1;
-        roomIt->setMetadata(metadata->creator, metadata->createdAt);
-    }
-    roomSockets[name].insert(socket);
-    refreshRoomUsers(name);
-    // Ordering: ROOM must arrive before USERS or any history MESSAGE.
-    sendRoom(socket, *roomIt);
-    for (const auto& history : roomsDb.recentMessages(name))
-        sendEncrypted(socket, "PROT5\nMESSAGE\n" + name + "\n" + history);
-    broadcastRoomUsers(*roomIt);
-}
-
-void Server::leaveRoom(int socket, const std::string& name)
-{
-    auto it = roomSockets.find(name);
-    if (it == roomSockets.end() || it->second.erase(socket) == 0) {
-        sendProt5Error(socket, name, "Not connected to room");
-        return;
-    }
-    if (it->second.empty()) roomSockets.erase(it);
-    // LEFT is sent before users broadcast; only current members receive USERS.
-    sendEncrypted(socket, "PROT5\nLEFT\n" + name);
-    refreshRoomUsers(name);
-    for (const auto& room : roomsWithConnections)
-        if (room.getChatRoomName() == name) { broadcastRoomUsers(room); break; }
-}
-
-void Server::refreshRoomUsers(const std::string& name)
-{
-    auto room = std::find_if(roomsWithConnections.begin(), roomsWithConnections.end(),
-        [&](const ChatRoom& r) { return r.getChatRoomName() == name; });
-    if (room == roomsWithConnections.end()) return;
-    std::vector<std::string> users;
-    auto members = roomSockets.find(name);
-    if (members != roomSockets.end())
-        for (int fd : members->second) {
-            auto auth = socketToUsername.find(fd);
-            if (auth != socketToUsername.end() &&
-                std::find(users.begin(), users.end(), auth->second) == users.end())
-                users.push_back(auth->second);
-        }
-    std::sort(users.begin(), users.end());
-    room->setConnectedUsers(std::move(users));
-}
-
+// Process protocol 5
 void Server::processProt5(int clientIndex, const std::string& plaintext)
 {
     int sock = clientSocket[clientIndex];
@@ -609,6 +547,7 @@ void Server::sendFullRoomList(int targetSocket)
     broadcastProt3(list, "roomList", targetSocket);
 }
 
+// Disconnect a client
 void Server::disconnectClient(int index, const std::string& reason)
 {
     int fd = clientSocket[index];
@@ -670,8 +609,11 @@ void Server::collectActiveClientSockets()
 }
 
 
-// ========================= Other ======================
+// ====================================
+// CHATROOM
+// ====================================
 
+// Send the users connected to a room
 void Server::broadcastRoomUsers(const ChatRoom& room)
 {
     const auto& roomName = room.getChatRoomName();
@@ -683,4 +625,68 @@ void Server::broadcastRoomUsers(const ChatRoom& room)
     std::string encrypted = FreiaEncryption::encryptData(frame, serverKey);
     for (int fd : members->second)
         if (!encrypted.empty()) sendWithLengthPrefix(fd, encrypted);
+}
+
+// Leave a chatroom
+void Server::leaveRoom(int socket, const std::string& name)
+{
+    auto it = roomSockets.find(name);
+    if (it == roomSockets.end() || it->second.erase(socket) == 0) {
+        sendProt5Error(socket, name, "Not connected to room");
+        return;
+    }
+    if (it->second.empty()) roomSockets.erase(it);
+    // LEFT is sent before users broadcast; only current members receive USERS.
+    sendEncrypted(socket, "PROT5\nLEFT\n" + name);
+    refreshRoomUsers(name);
+    for (const auto& room : roomsWithConnections)
+        if (room.getChatRoomName() == name) { broadcastRoomUsers(room); break; }
+}
+
+void Server::joinRoom(int socket, const std::string& name, const std::string& username,
+                      const std::string& authTokenBase64)
+{
+    if (!roomsDb.checkPassword(name, authTokenBase64)) {
+        sendProt5Error(socket, name, "Unknown room or incorrect password");
+        return;
+    }
+    if (!roomsDb.recordMembership(name, username)) {
+        sendProt5Error(socket, name, "Could not record room membership");
+        return;
+    }
+    auto metadata = roomsDb.findRoom(name);
+    if (!metadata) { sendProt5Error(socket, name, "Room not found"); return; }
+
+    auto roomIt = std::find_if(roomsWithConnections.begin(), roomsWithConnections.end(),
+        [&](const ChatRoom& room) { return room.getChatRoomName() == name; });
+    if (roomIt == roomsWithConnections.end()) {
+        roomsWithConnections.emplace_back(name, std::vector<std::string>{});
+        roomIt = roomsWithConnections.end() - 1;
+        roomIt->setMetadata(metadata->creator, metadata->createdAt);
+    }
+    roomSockets[name].insert(socket);
+    refreshRoomUsers(name);
+    // Ordering: ROOM must arrive before USERS or any history MESSAGE.
+    sendRoom(socket, *roomIt);
+    for (const auto& history : roomsDb.recentMessages(name))
+        sendEncrypted(socket, "PROT5\nMESSAGE\n" + name + "\n" + history);
+    broadcastRoomUsers(*roomIt);
+}
+
+void Server::refreshRoomUsers(const std::string& name)
+{
+    auto room = std::find_if(roomsWithConnections.begin(), roomsWithConnections.end(),
+        [&](const ChatRoom& r) { return r.getChatRoomName() == name; });
+    if (room == roomsWithConnections.end()) return;
+    std::vector<std::string> users;
+    auto members = roomSockets.find(name);
+    if (members != roomSockets.end())
+        for (int fd : members->second) {
+            auto auth = socketToUsername.find(fd);
+            if (auth != socketToUsername.end() &&
+                std::find(users.begin(), users.end(), auth->second) == users.end())
+                users.push_back(auth->second);
+        }
+    std::sort(users.begin(), users.end());
+    room->setConnectedUsers(std::move(users));
 }

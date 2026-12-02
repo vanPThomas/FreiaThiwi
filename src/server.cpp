@@ -627,7 +627,7 @@ void Server::broadcastRoomUsers(const ChatRoom& room)
         if (!encrypted.empty()) sendWithLengthPrefix(fd, encrypted);
 }
 
-// Leave a chatroom
+// User leaves a chatroom
 void Server::leaveRoom(int socket, const std::string& name)
 {
     auto it = roomSockets.find(name);
@@ -643,6 +643,7 @@ void Server::leaveRoom(int socket, const std::string& name)
         if (room.getChatRoomName() == name) { broadcastRoomUsers(room); break; }
 }
 
+// User leaves chatroom
 void Server::joinRoom(int socket, const std::string& name, const std::string& username,
                       const std::string& authTokenBase64)
 {

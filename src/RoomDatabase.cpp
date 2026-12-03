@@ -17,9 +17,11 @@ bool makeVerifier(const std::string& key, const unsigned char* salt,
                              kVerifierLen, verifier.data()) == 1;
 }
 
-struct Statement {
+struct Statement
+{
     sqlite3_stmt* stmt = nullptr;
-    Statement(sqlite3* db, const char* sql) {
+    Statement(sqlite3* db, const char* sql)
+    {
         if (sqlite3_prepare_v2(db, sql, -1, &stmt, nullptr) != SQLITE_OK)
             stmt = nullptr;
     }
@@ -33,15 +35,18 @@ std::string columnString(sqlite3_stmt* stmt, int col) {
 }
 }
 
-RoomDatabase::RoomDatabase(const std::string& path) {
-    if (sqlite3_open(path.c_str(), &db) != SQLITE_OK) {
+RoomDatabase::RoomDatabase(const std::string& path)
+{
+    if (sqlite3_open(path.c_str(), &db) != SQLITE_OK)
+    {
         std::cerr << "Cannot open room database: " << sqlite3_errmsg(db) << '\n';
         sqlite3_close(db);
         db = nullptr;
         return;
     }
     sqlite3_busy_timeout(db, 5000);
-    if (!initialize()) {
+    if (!initialize())
+    {
         std::cerr << "Cannot initialize room database: " << sqlite3_errmsg(db) << '\n';
         sqlite3_close(db);
         db = nullptr;
@@ -50,7 +55,8 @@ RoomDatabase::RoomDatabase(const std::string& path) {
 
 RoomDatabase::~RoomDatabase() { if (db) sqlite3_close(db); }
 
-bool RoomDatabase::initialize() {
+bool RoomDatabase::initialize()
+{
     const char* sql = R"SQL(
         PRAGMA journal_mode=WAL;
         PRAGMA foreign_keys=ON;
@@ -86,8 +92,8 @@ bool RoomDatabase::initialize() {
     return rc == SQLITE_OK;
 }
 
-bool RoomDatabase::createRoom(const std::string& name, const std::string& creator,
-                              const std::string& authTokenBase64) {
+bool RoomDatabase::createRoom(const std::string& name, const std::string& creator, const std::string& authTokenBase64)
+{
     std::lock_guard<std::mutex> lock(mutex);
     if (!db) return false;
     std::array<unsigned char, kSaltLen> salt{};
@@ -104,7 +110,8 @@ bool RoomDatabase::createRoom(const std::string& name, const std::string& creato
     return sqlite3_step(s.stmt) == SQLITE_DONE;
 }
 
-std::optional<StoredRoom> RoomDatabase::findRoom(const std::string& name) {
+std::optional<StoredRoom> RoomDatabase::findRoom(const std::string& name)
+{
     std::lock_guard<std::mutex> lock(mutex);
     if (!db) return std::nullopt;
     Statement s(db, "SELECT name, creator, created_at FROM rooms WHERE name=?");
@@ -114,7 +121,8 @@ std::optional<StoredRoom> RoomDatabase::findRoom(const std::string& name) {
     return StoredRoom{columnString(s.stmt, 0), columnString(s.stmt, 1), columnString(s.stmt, 2)};
 }
 
-std::vector<std::string> RoomDatabase::roomNames() {
+std::vector<std::string> RoomDatabase::roomNames()
+{
     std::lock_guard<std::mutex> lock(mutex);
     std::vector<std::string> out;
     if (!db) return out;
@@ -124,7 +132,8 @@ std::vector<std::string> RoomDatabase::roomNames() {
     return out;
 }
 
-bool RoomDatabase::checkPassword(const std::string& name, const std::string& authTokenBase64) {
+bool RoomDatabase::checkPassword(const std::string& name, const std::string& authTokenBase64)
+{
     std::lock_guard<std::mutex> lock(mutex);
     if (!db) return false;
     Statement s(db, "SELECT password_salt, password_verifier FROM rooms WHERE name=?");
@@ -140,7 +149,8 @@ bool RoomDatabase::checkPassword(const std::string& name, const std::string& aut
     return CRYPTO_memcmp(verifier.data(), expected, kVerifierLen) == 0;
 }
 
-bool RoomDatabase::recordMembership(const std::string& name, const std::string& username) {
+bool RoomDatabase::recordMembership(const std::string& name, const std::string& username)
+{
     std::lock_guard<std::mutex> lock(mutex);
     if (!db) return false;
     Statement s(db, "INSERT OR IGNORE INTO room_members(room_name,username) VALUES(?,?)");
@@ -151,7 +161,8 @@ bool RoomDatabase::recordMembership(const std::string& name, const std::string& 
 }
 
 bool RoomDatabase::saveMessage(const std::string& name, const std::string& sender,
-                               const std::string& encryptedBase64) {
+                               const std::string& encryptedBase64)
+                               {
     std::lock_guard<std::mutex> lock(mutex);
     if (!db) return false;
     Statement s(db, "INSERT INTO room_messages(room_name,sender,ciphertext_base64) VALUES(?,?,?)");
@@ -162,7 +173,8 @@ bool RoomDatabase::saveMessage(const std::string& name, const std::string& sende
     return sqlite3_step(s.stmt) == SQLITE_DONE;
 }
 
-std::vector<std::string> RoomDatabase::recentMessages(const std::string& name, int limit) {
+std::vector<std::string> RoomDatabase::recentMessages(const std::string& name, int limit)
+{
     std::lock_guard<std::mutex> lock(mutex);
     std::vector<std::string> reverse;
     if (!db) return reverse;

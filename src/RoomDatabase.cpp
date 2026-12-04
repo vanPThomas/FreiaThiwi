@@ -5,34 +5,36 @@
 #include <array>
 #include <iostream>
 
-namespace {
-constexpr int kSaltLen = 16;
-constexpr int kVerifierLen = 32;
-constexpr int kIterations = 150000;
-
-bool makeVerifier(const std::string& key, const unsigned char* salt,
-                  std::array<unsigned char, kVerifierLen>& verifier) {
-    return PKCS5_PBKDF2_HMAC(key.data(), static_cast<int>(key.size()),
-                             salt, kSaltLen, kIterations, EVP_sha256(),
-                             kVerifierLen, verifier.data()) == 1;
-}
-
-struct Statement
+namespace
 {
-    sqlite3_stmt* stmt = nullptr;
-    Statement(sqlite3* db, const char* sql)
-    {
-        if (sqlite3_prepare_v2(db, sql, -1, &stmt, nullptr) != SQLITE_OK)
-            stmt = nullptr;
-    }
-    ~Statement() { if (stmt) sqlite3_finalize(stmt); }
-    explicit operator bool() const { return stmt != nullptr; }
-};
+    constexpr int kSaltLen = 16;
+    constexpr int kVerifierLen = 32;
+    constexpr int kIterations = 150000;
 
-std::string columnString(sqlite3_stmt* stmt, int col) {
-    const auto* p = sqlite3_column_text(stmt, col);
-    return p ? reinterpret_cast<const char*>(p) : "";
-}
+    bool makeVerifier(const std::string& key, const unsigned char* salt, std::array<unsigned char, kVerifierLen>& verifier)
+    {
+        return PKCS5_PBKDF2_HMAC(key.data(), static_cast<int>(key.size()),
+                                salt, kSaltLen, kIterations, EVP_sha256(),
+                                kVerifierLen, verifier.data()) == 1;
+    }
+
+    struct Statement
+    {
+        sqlite3_stmt* stmt = nullptr;
+        Statement(sqlite3* db, const char* sql)
+        {
+            if (sqlite3_prepare_v2(db, sql, -1, &stmt, nullptr) != SQLITE_OK)
+                stmt = nullptr;
+        }
+        ~Statement() { if (stmt) sqlite3_finalize(stmt); }
+        explicit operator bool() const { return stmt != nullptr; }
+    };
+
+    std::string columnString(sqlite3_stmt* stmt, int col)
+    {
+        const auto* p = sqlite3_column_text(stmt, col);
+        return p ? reinterpret_cast<const char*>(p) : "";
+    }
 }
 
 RoomDatabase::RoomDatabase(const std::string& path)
@@ -160,9 +162,8 @@ bool RoomDatabase::recordMembership(const std::string& name, const std::string& 
     return sqlite3_step(s.stmt) == SQLITE_DONE;
 }
 
-bool RoomDatabase::saveMessage(const std::string& name, const std::string& sender,
-                               const std::string& encryptedBase64)
-                               {
+bool RoomDatabase::saveMessage(const std::string& name, const std::string& sender, const std::string& encryptedBase64)
+{
     std::lock_guard<std::mutex> lock(mutex);
     if (!db) return false;
     Statement s(db, "INSERT INTO room_messages(room_name,sender,ciphertext_base64) VALUES(?,?,?)");
